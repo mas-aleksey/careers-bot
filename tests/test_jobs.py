@@ -1539,6 +1539,22 @@ def test_slug_jobs_last_resort(monkeypatch):
     assert [r[0] for r in got] == ["https://x.huntflow.io/vacancy/qa-lead"], got
 
 
+def test_slug_jobs_karriere_card_takes_heading(monkeypatch):
+    """Немецкий сайт: /karriere/<слаг>, карточка целиком в ссылке, над
+    заголовком тег отдела. Названием должен стать заголовок, а не тег."""
+    import jobs
+    card = ('<a class="card" href="/en-us/karriere/{s}"><span>Engineering · 100% Remote</span>'
+            '<h3 class="name">{t}</h3><p>Build our SaaS.</p><span>View position →</span></a>')
+    page = (card.format(s="laravel-entwickler", t="Laravel-Entwickler (m/w/d)")
+            + card.format(s="customer-success-manager", t="Customer Success Manager (m/w/d)"))
+    monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: page)
+    got = jobs.embedded("https://example.com/en-us/karriere")
+    assert [(r[0], r[1]) for r in got] == [
+        ("https://example.com/en-us/karriere/laravel-entwickler", "Laravel-Entwickler (m/w/d)"),
+        ("https://example.com/en-us/karriere/customer-success-manager",
+         "Customer Success Manager (m/w/d)")], got
+
+
 def test_long_retry_after_bans_host(monkeypatch):
     """Workable 2026-11-27: 429 с Retry-After 63627. Бот повторял через 3 с и
     стучался каждый обход. Теперь хост молчит до срока, срок переживает процесс."""

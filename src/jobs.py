@@ -1500,7 +1500,7 @@ def next_data(html):
 # Окно тела 1200, а не 600: у Findev карточка с грейдом и списком стран
 # длиннее, и на 600 из восьми вакансий читались три.
 LINKED_JOB = re.compile(
-    r'<a[^>]+href="(?P<href>[^"]*/(?:careers?|jobs?|vacanc\w*|open-positions|positions?)/'
+    r'<a[^>]+href="(?P<href>[^"]*/(?:careers?|jobs?|karriere|vacanc\w*|open-positions|positions?)/'
     r'[^"]*)"[^>]*>(?P<body>.{0,1200}?)</a>', re.S)
 SEPARATORS = {"—", "-", "–", "·", "|", ",", ""}
 
@@ -1671,6 +1671,11 @@ def linked_jobs(html, url, is_job=job_id_like):
         href = m.group("href")
         if not is_job(href):
             continue
+        head = re.search(r"<h[1-4][^>]*>([^<]{3,120})</h[1-4]>", m.group("body"))
+        if head and head.group(1).strip() != parts[0]:
+            # карточка целиком в ссылке, а над заголовком тег «Engineering · 100%
+            # Remote» (Leadnodes): название — заголовок, хвост — «View position →»
+            parts = [head.group(1).strip()]
         if parts[0].lower() in CTA:      # «Apply» у CVAT, «Show more» у Mr Bit
             head = re.findall(r"<h[1-4][^>]*>([^<]{3,120})</h[1-4]>", html[max(0, m.start() - 3000):m.start()])
             if head:                     # нет заголовка — как было, «Learn more» у Boosty Labs
@@ -1686,7 +1691,7 @@ def linked_jobs(html, url, is_job=job_id_like):
 # Вакансия слагом без id: /vacancy/qa-lead у Huntflow, /job/devops-engineer у
 # Webflow, /jobs/legal_counsel. Слаг стоит прямо под «карьерным» сегментом,
 # но там же живут и разделы сайта — их отсекает NOT_JOBS.
-SLUG_JOB = re.compile(r"/(?:careers?|jobs?|vacanc\w*|positions?)/[A-Za-z0-9_-]{2,80}/?$")
+SLUG_JOB = re.compile(r"/(?:careers?|jobs?|karriere|vacanc\w*|positions?)/[A-Za-z0-9_-]{2,80}/?$")
 NOT_JOBS = {"about", "about-us", "all", "apply", "benefits", "culture", "faq", "how-we-work",
             "internship", "internships", "join-our-team", "join-us", "life", "open-positions",
             "privacy-notice", "search", "students", "talent-development", "team",
