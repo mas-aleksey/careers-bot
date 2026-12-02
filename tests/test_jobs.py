@@ -68,7 +68,8 @@ def test_failed_board_is_not_an_empty_board(monkeypatch):
                  "VALUES('https://zeta.test/j1','Zeta','Backend','workable','2026-09-01')")
     conn.commit()
 
-    monkeypatch.setitem(jobs.ADAPTERS, "workable", lambda s: None)
+    # обход зовёт workable() напрямую, мимо ADAPTERS (probe=False), — подменяем саму функцию
+    monkeypatch.setattr(jobs, "workable", lambda s, probe=True: None)
     monkeypatch.setattr(jobs, "diagnose", lambda *a: "HTTP 429")
     jobs.run(only="Zeta")
 
