@@ -1781,7 +1781,8 @@ def embedded(url, with_text=False):
     # Адрес из href приходит как в HTML: «&amp;» вместо «&». Такая ссылка ведёт
     # не туда, а модель возвращает её уже раскодированной — паспорт и оценка
     # не находили свою вакансию и запрашивались заново каждый проход.
-    rows = [(html_mod.unescape(r[0]), *r[1:]) for r in rows or []] or rows
+    # Название и место тоже: у A-Players висело «Data &amp; Marketing Analyst».
+    rows = [(*(html_mod.unescape(x or "") for x in r[:3]), *r[3:]) for r in rows or []] or rows
     return page_text(rows, url) if rows and with_text else rows
 
 

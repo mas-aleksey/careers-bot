@@ -1510,10 +1510,11 @@ def test_embedded_unescapes_href(monkeypatch):
     паспорт с оценкой не находили вакансию — запрос повторялся каждый проход."""
     import jobs
     html = ('<a href="https://hh.ru/vacancy/139056402?from=a&amp;hhtmFrom=employer">'
-            '<span>QA-инженер</span><span>Москва</span></a>')
+            '<span>QA &amp; R&amp;D</span><span>Москва</span></a>')
     monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: html)
     got = jobs.embedded("https://hh.ru/employer/733")
     assert got and got[0][0] == "https://hh.ru/vacancy/139056402?from=a&hhtmFrom=employer", got
+    assert got[0][1] == "QA & R&D", got  # A-Players: «Data &amp; Marketing Analyst»
 
 
 def test_slug_jobs_last_resort(monkeypatch):
