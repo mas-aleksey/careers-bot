@@ -1666,6 +1666,9 @@ def linked_jobs(html, url, is_job=job_id_like):
     for m in LINKED_JOB.finditer(html):
         parts = [t.strip() for t in re.split(r"<[^>]+>", m.group("body"))]
         parts = [t for t in parts if t not in SEPARATORS]
+        # порядковый номер карточки «01/» перед названием (Wisebits) — не название
+        while len(parts) > 1 and re.fullmatch(r"\d{1,3}[./)]?|/", parts[0]):
+            parts.pop(0)
         if not parts:
             continue
         href = m.group("href")

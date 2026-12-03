@@ -1586,3 +1586,19 @@ def test_workable_empty_account_no_suffix_probe(monkeypatch):
     assert jobs.workable("hospitable", probe=False) == [] and len(seen) == 1
     assert jobs.collect("Hospitable", "", {"Hospitable": ("workable", "hospitable")})[3] == []
     assert len(seen) == 2
+
+
+def test_linked_jobs_skips_card_number(monkeypatch):
+    """Wisebits: перед названием номер карточки «01/». Без отсева названием
+    становился номер, а настоящее название уходило в место работы."""
+    import jobs
+    card = ('<a class="open-positions__vacancy-link" href="/vacancies/{s}">'
+            '<div class="open-positions__vacancy-number">{n}<!-- -->/</div>'
+            '<div class="open-positions__vacancy-title">{t}</div></a>')
+    page = (card.format(s="240-project-manager", n="01", t="Project Manager")
+            + card.format(s="239-hr-assistant", n="02", t="HR &amp; Mobility Assistant"))
+    monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: page)
+    got = jobs.embedded("https://example.com/vacancies")
+    assert [(r[0], r[1], r[2]) for r in got] == [
+        ("https://example.com/vacancies/240-project-manager", "Project Manager", ""),
+        ("https://example.com/vacancies/239-hr-assistant", "HR & Mobility Assistant", "")], got
