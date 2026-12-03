@@ -1422,9 +1422,22 @@ ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "deel": deel}
 
 
+def own_teamtailor(url):
+    """Teamtailor на своём домене компании: careers.tryhackme.com — имени
+    провайдера в адресе нет, а tryhackme.teamtailor.com отдаёт 404. Узнаём по
+    JSON Feed на /jobs.json; пустой фид не в счёт, как и в переборе по имени."""
+    host = urllib.parse.urlparse(url).netloc
+    if not host or host.endswith(".teamtailor.com"):
+        return None
+    d = get(f"https://{host}/jobs.json")
+    ok = (isinstance(d, dict) and str(d.get("version", "")).startswith("https://jsonfeed.org")
+          and d.get("items"))
+    return ("teamtailor", host) if ok else None
+
+
 def discover(name, url):
     """(ats, slug) по ссылке, иначе перебором по имени. None — своя страница."""
-    hit = from_url(url)
+    hit = from_url(url) or own_teamtailor(url)
     if hit:
         return hit
     for s in slug_variants(name):

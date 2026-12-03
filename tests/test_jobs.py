@@ -1602,3 +1602,21 @@ def test_linked_jobs_skips_card_number(monkeypatch):
     assert [(r[0], r[1], r[2]) for r in got] == [
         ("https://example.com/vacancies/240-project-manager", "Project Manager", ""),
         ("https://example.com/vacancies/239-hr-assistant", "HR & Mobility Assistant", "")], got
+
+
+def test_discover_teamtailor_on_own_domain(monkeypatch):
+    """careers.tryhackme.com — Teamtailor на своём домене: в адресе провайдера
+    не видно, по имени tryhackme.teamtailor.com отдаёт 404. Узнаётся по JSON
+    Feed на /jobs.json; пустой фид или чужой JSON — не доска."""
+    import jobs
+    feeds = {"https://careers.tryhackme.com/jobs.json": {
+        "version": "https://jsonfeed.org/version/1.1", "title": "TryHackMe",
+        "items": [{"url": "u", "title": "Data Analytics Lead"}]}}
+    monkeypatch.setattr(jobs, "get", lambda url, **kw: feeds.get(url))
+    monkeypatch.setattr(jobs, "slug_variants", lambda n: [])
+    assert jobs.discover("TryHackMe", "https://careers.tryhackme.com/jobs") == (
+        "teamtailor", "careers.tryhackme.com")
+    feeds["https://careers.tryhackme.com/jobs.json"]["items"] = []
+    assert jobs.discover("TryHackMe", "https://careers.tryhackme.com/jobs") is None
+    feeds["https://example.com/jobs.json"] = {"items": [{"id": 1}]}
+    assert jobs.discover("Example", "https://example.com/careers") is None
