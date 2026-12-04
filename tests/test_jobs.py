@@ -1637,3 +1637,17 @@ def test_slug_jobs_under_openings(monkeypatch):
         ("https://example.com/careers/openings/python-developer", "Python Developer"),
         ("https://example.com/careers/openings/ai-finops-engineer-middle",
          "AI FinOps Engineer (Middle+)")], got
+
+
+def test_next_data_skips_logo_asset():
+    """Scentbird (Rippling): рядом с вакансиями в __NEXT_DATA__ лежит логотип
+    парой name/url. Подпись в ссылке на CDN меняется, и каждый обход логотип
+    заводился новой вакансией — за 9 дней их набралось 50."""
+    import jobs
+    page = ('<script id="__NEXT_DATA__" type="application/json">'
+            '{"props":{"pageProps":{"logo":{"name":"Scentbird Logo Black.png",'
+            '"url":"https://cdn.example.com/ats_public/abc-sensitive?Expires=1&Signature=x"},'
+            '"jobs":[{"name":"Senior R&D Chemist","url":"https://ats.example.com/sb/jobs/4b85"},'
+            '{"title":"Brand book","link":"https://cdn.example.com/brand.pdf"}]}}}</script>')
+    assert [(r[0], r[1]) for r in jobs.next_data(page)] == [
+        ("https://ats.example.com/sb/jobs/4b85", "Senior R&D Chemist")]

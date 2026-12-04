@@ -1472,6 +1472,9 @@ JOB_IN_PAYLOAD = re.compile(
     r'(?:,\\"location\\":\\"([^"\\]{0,60})\\")?')
 
 
+ASSET = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|ico|pdf)$", re.I)
+
+
 def next_data(html):
     """__NEXT_DATA__ целиком: у BETBY вакансии лежат там списком с готовыми
     ссылками на внешний ATS."""
@@ -1488,7 +1491,10 @@ def next_data(html):
         if isinstance(node, dict):
             title = node.get("title") or node.get("position") or node.get("name")
             link = node.get("link") or node.get("url") or node.get("applyUrl")
-            if isinstance(title, str) and isinstance(link, str) and link.startswith("http"):
+            # Логотип тоже лежит парой name/url: у Scentbird «Logo Black.png» со
+            # ссылкой на CDN, подпись в ней меняется — каждый обход новая «вакансия».
+            if (isinstance(title, str) and isinstance(link, str) and link.startswith("http")
+                    and not ASSET.search(title) and not ASSET.search(link.split("?")[0])):
                 # Текст лежит рядом с заголовком: у BETBY сама карточка ведёт на
                 # Sage HR за Cloudflare, и описание оттуда уже не достать.
                 found.append((link, title.strip(), str(node.get("location") or
