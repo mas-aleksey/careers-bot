@@ -1707,12 +1707,14 @@ def linked_jobs(html, url, is_job=job_id_like):
 # Вакансия слагом без id: /vacancy/qa-lead у Huntflow, /job/devops-engineer у
 # Webflow, /jobs/legal_counsel. Слаг стоит прямо под «карьерным» сегментом,
 # но там же живут и разделы сайта — их отсекает NOT_JOBS.
-SLUG_JOB = re.compile(r"/(?:careers?|jobs?|karriere|vacanc\w*|positions?)/[A-Za-z0-9_-]{2,80}/?$")
+# Valor Software кладёт слаг на уровень глубже: /careers/openings/python-developer.
+SLUG_JOB = re.compile(r"/(?:careers?|jobs?|karriere|vacanc\w*|positions?)/(?:openings/)?"
+                      r"[A-Za-z0-9_-]{2,80}/?$")
 NOT_JOBS = {"about", "about-us", "all", "apply", "benefits", "culture", "faq", "how-we-work",
             "internship", "internships", "join-our-team", "join-us", "life", "open-positions",
-            "privacy-notice", "search", "students", "talent-development", "team",
+            "openings", "privacy-notice", "search", "students", "talent-development", "team",
             "vacancies", "values"}
-CTA = {"apply", "apply now", "show more", "read more", "learn more", "details",
+CTA = {"apply", "apply now", "show more", "read more", "learn more", "details", "view job",
        "подробнее", "откликнуться"}
 
 

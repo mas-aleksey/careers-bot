@@ -1620,3 +1620,20 @@ def test_discover_teamtailor_on_own_domain(monkeypatch):
     assert jobs.discover("TryHackMe", "https://careers.tryhackme.com/jobs") is None
     feeds["https://example.com/jobs.json"] = {"items": [{"id": 1}]}
     assert jobs.discover("Example", "https://example.com/careers") is None
+
+
+def test_slug_jobs_under_openings(monkeypatch):
+    """Valor Software: /careers/openings/<слаг>, в ссылке только «View job»,
+    название — заголовок карточки над ней. Сам /careers/openings/ — не вакансия."""
+    import jobs
+    card = ('<div class="card"><h3 class="title">{t}</h3><span>Remote</span>'
+            '<a href="/careers/openings/{s}" class="btn">View job</a></div>')
+    page = ('<a href="/careers/openings/">Open positions</a>'
+            + card.format(t="Python Developer", s="python-developer")
+            + card.format(t="AI FinOps Engineer (Middle+)", s="ai-finops-engineer-middle"))
+    monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: page)
+    got = jobs.embedded("https://example.com/careers/openings/")
+    assert [(r[0], r[1]) for r in got] == [
+        ("https://example.com/careers/openings/python-developer", "Python Developer"),
+        ("https://example.com/careers/openings/ai-finops-engineer-middle",
+         "AI FinOps Engineer (Middle+)")], got
