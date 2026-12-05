@@ -4,7 +4,7 @@
 Компании добавляются через бота и живут в таблице companies. У кого нет
 читаемой доски — следим за изменением карьерной страницы по хешу.
 """
-import ast, hashlib, http.client, json, os, re, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import ast, hashlib, http.client, json, os, re, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 import html as html_mod
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -1909,6 +1909,19 @@ FRESH_HOURS = 3
 EMPTY_CLOSE_DAYS = 2
 
 
+def rediscover_due(name, checked_at, now=None):
+    """Компанию без доски перебором по ATS ищем сразу после добавления, а потом
+    раз в неделю, в свой день, первым обходом этого дня. Каждый обход перебирал
+    все 60 таких компаний: до девяти 404 у Workable на каждую, и 2026-12-04
+    Workable закрыл 429 «too many requests for resources that do not exist»
+    все настоящие доски на нём."""
+    if not checked_at:
+        return True
+    now = now or datetime.now(timezone.utc)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
+    return zlib.crc32(name.encode()) % 7 == now.weekday() and checked_at < midnight
+
+
 def run(only=None):
     """only — подстрока имени: гонять весь реестр ради одной компании незачем.
     По имени окно свежести не действует — явная просьба важнее экономии."""
@@ -1929,9 +1942,10 @@ def run(only=None):
     known = {u for (u,) in conn.execute("SELECT url FROM jobs")}
     described = {u for (u,) in conn.execute(
         "SELECT url FROM jobs WHERE description IS NOT NULL AND description <> ''")}
+    checked = dict(conn.execute("SELECT name, checked_at FROM companies"))
     # discovery последовательно и один раз на компанию: параллельно ATS отдают 429
     for name, url in companies:
-        if name not in cache:
+        if name not in cache and (only or rediscover_due(name, checked.get(name))):
             found = discover(name, url)
             if found:
                 cache[name] = found

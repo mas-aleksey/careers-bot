@@ -1651,3 +1651,37 @@ def test_next_data_skips_logo_asset():
             '{"title":"Brand book","link":"https://cdn.example.com/brand.pdf"}]}}}</script>')
     assert [(r[0], r[1]) for r in jobs.next_data(page)] == [
         ("https://ats.example.com/sb/jobs/4b85", "Senior R&D Chemist")]
+
+
+def test_full_run_rediscovers_a_boardless_company_once_a_week(monkeypatch):
+    """Перебор ATS для компании без доски сыпал 404 в Workable каждые 4 часа,
+    и он закрыл 429 все доски разом. Новую ищем сразу, старую — в свой день
+    недели первым обходом, по имени — всегда."""
+    from datetime import datetime, timedelta, timezone
+    import zlib
+    import jobs, storage
+    now = datetime(2026, 12, 5, 9, tzinfo=timezone.utc)
+    day = next(n for n in ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K")
+               if zlib.crc32(n.encode()) % 7 == now.weekday())
+    other = next(n for n in ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K")
+                 if zlib.crc32(n.encode()) % 7 != now.weekday())
+    yesterday = (now - timedelta(hours=10)).isoformat(timespec="seconds")
+    today = (now - timedelta(hours=4)).isoformat(timespec="seconds")
+    assert jobs.rediscover_due(day, None, now)
+    assert jobs.rediscover_due(day, yesterday, now)
+    assert not jobs.rediscover_due(day, today, now)
+    assert not jobs.rediscover_due(other, yesterday, now)
+
+    conn = storage.connect()
+    old = (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat(timespec="seconds")
+    conn.execute("INSERT OR REPLACE INTO companies(name,page_url,checked_at) "
+                 "VALUES('Boardless','https://b.test',?)", (old,))
+    conn.commit()
+    asked = []
+    monkeypatch.setattr(jobs, "discover", lambda n, u: asked.append(n))
+    monkeypatch.setattr(jobs, "rediscover_due", lambda n, c, now=None: False)
+    monkeypatch.setattr(jobs, "collect", lambda n, u, *a: (n, None, None, None, None))
+    jobs.run()
+    assert "Boardless" not in asked
+    jobs.run(only="Boardless")
+    assert asked == ["Boardless"]
