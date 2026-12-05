@@ -71,7 +71,7 @@ def space_out(url):
         time.sleep(delay)
 
 
-def get(url, want_json=True, with_code=False, data=None):
+def get(url, want_json=True, with_code=False, data=None, headers=None):
     """404 — честный ответ «доски нет». 429 и 5xx — временные, один повтор:
     при восьми потоках ATS отдают 429, и компания молча теряется до следующего дня.
 
@@ -83,7 +83,7 @@ def get(url, want_json=True, with_code=False, data=None):
     for attempt in (0, 1):
         try:
             space_out(url)
-            head = dict(UA, **({"Content-Type": "application/json"} if data else {}))
+            head = dict(UA, **({"Content-Type": "application/json"} if data else {}), **(headers or {}))
             r = urllib.request.urlopen(
                 urllib.request.Request(url, data=data, headers=head), timeout=TIMEOUT)
             raw, code = r.read(), r.status
@@ -1403,6 +1403,80 @@ def phenom_pass(s):
     return out, total
 
 
+def hibob(s):
+    """HiBob: <клиент>.careers.hibob.com. API без ключа, но без заголовка
+    companyIdentifier отвечает 401. Текст и вилка в том же ответе."""
+    d = get(f"https://{s}.careers.hibob.com/api/job-ad", headers={"companyIdentifier": s})
+    if not isinstance(d, dict):
+        return None
+    out = []
+    for j in d.get("jobAdDetails") or []:
+        lo, hi = j.get("payTransparencyMinSalary"), j.get("payTransparencyMaxSalary")
+        pay = f"{lo}–{hi or lo} {j.get('payTransparencySalaryCurrency') or ''}".strip() if lo else None
+        place = ", ".join(x for x in (j.get("site"), j.get("workspaceType")) if x)
+        text = " ".join(j.get(k) or "" for k in ("description", "responsibilities", "requirements"))
+        out.append((f"https://{s}.careers.hibob.com/jobs/{j['id']}", j["title"].strip(), place,
+                    (j.get("publishedAt") or "")[:10] or None, pay, None, plain_text(text)))
+    return out
+
+
+def hrmanager(s):
+    """HR Manager (candidate.hr-manager.net), слаг — customer из адреса списка.
+    Текста в ответе нет — его дочитывает page_text со страницы объявления."""
+    d = get(f"https://api.hr-manager.net/JobPortal.svc/{s}/PositionList/json/")
+    if not isinstance(d, dict):
+        return None
+    out = [(j["AdvertisementUrlSecure"], j["Name"].strip(),
+            (j.get("PositionLocation") or {}).get("Name") or "", None)
+           for j in d.get("Items") or [] if j.get("AdvertisementUrlSecure")]
+    return page_text(out, "") if out else out
+
+
+TALEO_JOB = re.compile(r'<a href="(?P<href>[^"]*viewRequisition\?[^"]*)"[^>]*>(?P<title>[^<]+)</a>')
+
+
+def taleo(s):
+    """Taleo Business Edition, слаг — адрес searchResults без схемы. Ссылки
+    на вакансии — viewRequisition?…&rid=N, текст на её странице."""
+    html = get(f"https://{s}", want_json=False)
+    if not html:
+        return None
+    out, seen = [], set()
+    for m in TALEO_JOB.finditer(html):
+        href = html_mod.unescape(m.group("href"))
+        if href not in seen:
+            seen.add(href)
+            out.append((href, html_mod.unescape(m.group("title")).strip(), "", None))
+    return page_text(out, "") if out else out
+
+
+def mygames(s):
+    """MY.GAMES: список отдаёт JSON-RPC about.my.games, город — id из
+    справочника careers_getFilters. Слаг — язык витрины (ru-RU): на en-US
+    карточек нет."""
+    rpc = lambda method: (post_json("https://about.my.games/api/jsonrpc",
+                                    {"id": 1, "jsonrpc": "2.0", "method": method, "params": {}})
+                          or {}).get("result")
+    d = rpc("careers_getVacancies")
+    if not d:
+        return None
+    towns = {t["id"]: t["name"] for t in (rpc("careers_getFilters") or {}).get("towns_list") or []}
+    out = [(f"https://careers.my.games/{s}/{j['id']}", j["job_title"].strip(),
+            towns.get(j.get("town_id"), ""), None) for j in d.get("vacancies") or []]
+    return page_text(out, "") if out else out
+
+
+def luxoft(s):
+    """Luxoft: список страница берёт с /ajax/filter-jobs, слаг — его фильтр
+    (country[]=Portugal). Без фильтра API режет на сотне."""
+    d = get(f"https://career.luxoft.com/ajax/filter-jobs?{s}")
+    if not isinstance(d, list):
+        return None
+    out = [(f"https://career.luxoft.com/jobs/{j['slug']}", j["title"].strip(),
+            j.get("city") or j.get("country") or "", None) for j in d if j.get("slug")]
+    return page_text(out, "") if out else out
+
+
 ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "oracle": oracle, "comeet": comeet, "greenhouse": greenhouse, "lever": lever,
             "smartrecruiters": smartrecruiters, "workable": workable,
@@ -1419,7 +1493,12 @@ ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "aviasales": aviasales,
             "micro1": micro1,
             "breezy": breezy,
-            "deel": deel}
+            "deel": deel,
+            "hibob": hibob,
+            "hrmanager": hrmanager,
+            "taleo": taleo,
+            "mygames": mygames,
+            "luxoft": luxoft}
 
 
 def own_teamtailor(url):
@@ -1519,7 +1598,7 @@ def next_data(html):
 # Окно тела 1200, а не 600: у Findev карточка с грейдом и списком стран
 # длиннее, и на 600 из восьми вакансий читались три.
 LINKED_JOB = re.compile(
-    r'<a[^>]+href="(?P<href>[^"]*/(?:careers?|jobs?|karriere|vacanc\w*|open-positions|positions?)/'
+    r'<a[^>]+href="(?P<href>[^"]*/(?:[\w-]+-)?(?:careers?|jobs?|karriere|vacanc\w*|open-positions|positions?)/'
     r'[^"]*)"[^>]*>(?P<body>.{0,1200}?)</a>', re.S)
 SEPARATORS = {"—", "-", "–", "·", "|", ",", ""}
 
@@ -1638,7 +1717,7 @@ def flight_jobs(html, url):
 
 
 NOTION_JOB = re.compile(
-    r'https://[a-z.]*notion\.(?:com|so)/(?:p/)?[A-Za-z0-9-]+/'
+    r'https://[a-z.-]*notion\.(?:com|so|site)/(?:p/)?(?:[A-Za-z0-9-]+/)?'
     r'(?P<slug>[A-Za-z0-9-]+?)-(?P<id>[0-9a-f]{32})')
 
 
@@ -1682,6 +1761,8 @@ def linked_jobs(html, url, is_job=job_id_like):
     if not root:
         return []
     out, seen = [], set()
+    # MODSEN: внутри каждой ссылки блок <style>, и она не влезает в 1200 символов
+    html = re.sub(r"<style[^>]*>.*?</style>", "", html, flags=re.S)
     for m in LINKED_JOB.finditer(html):
         parts = [t.strip() for t in re.split(r"<[^>]+>", m.group("body"))]
         parts = [t for t in parts if t not in SEPARATORS]
@@ -1690,7 +1771,7 @@ def linked_jobs(html, url, is_job=job_id_like):
             parts.pop(0)
         if not parts:
             continue
-        href = m.group("href")
+        href = m.group("href").strip()     # Azur Games: «…/middle-go-developer/ »
         if not is_job(href):
             continue
         head = re.search(r"<h[1-4][^>]*>([^<]{3,120})</h[1-4]>", m.group("body"))
@@ -1714,7 +1795,7 @@ def linked_jobs(html, url, is_job=job_id_like):
 # Webflow, /jobs/legal_counsel. Слаг стоит прямо под «карьерным» сегментом,
 # но там же живут и разделы сайта — их отсекает NOT_JOBS.
 # Valor Software кладёт слаг на уровень глубже: /careers/openings/python-developer.
-SLUG_JOB = re.compile(r"/(?:careers?|jobs?|karriere|vacanc\w*|positions?)/(?:openings/)?"
+SLUG_JOB = re.compile(r"/(?:[\w-]+-)?(?:careers?|jobs?|karriere|vacanc\w*|positions?)/(?:openings/)?"
                       r"[A-Za-z0-9_-]{2,80}/?$")
 NOT_JOBS = {"about", "about-us", "all", "apply", "benefits", "culture", "faq", "how-we-work",
             "internship", "internships", "join-our-team", "join-us", "life", "open-positions",

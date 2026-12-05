@@ -1685,3 +1685,59 @@ def test_full_run_rediscovers_a_boardless_company_once_a_week(monkeypatch):
     assert "Boardless" not in asked
     jobs.run(only="Boardless")
     assert asked == ["Boardless"]
+
+
+def test_new_boards_2026_12_05(monkeypatch):
+    """HiBob (Talogy), HR Manager (Banking Circle), Taleo (Boubyan), MY.GAMES,
+    Luxoft и правки разбора страниц: пробел в href (Azur Games), раздел
+    software-development-career (MODSEN), notion.site (Brokeree)."""
+    import jobs
+    seen = {}
+
+    def fake_get(url, want_json=True, with_code=False, data=None, headers=None):
+        seen[url] = headers
+        if "hibob" in url:
+            return {"jobAdDetails": [{"id": "u1", "title": " Systems Engineer ", "site": "US",
+                                      "workspaceType": "Remote", "publishedAt": "2026-12-01T07:43",
+                                      "payTransparencyMinSalary": "80000",
+                                      "payTransparencyMaxSalary": "90000",
+                                      "payTransparencySalaryCurrency": "USD",
+                                      "description": "<p>Run servers</p>"}]}
+        if "hr-manager" in url:
+            return {"Items": [{"AdvertisementUrlSecure": "https://c.hr/ad?p=1", "Name": "AML Officer",
+                               "PositionLocation": {"Name": "London (UK)"}}]}
+        if "taleo" in url:
+            return ('<a href="https://t.taleo.net/v2/viewRequisition?org=B&amp;rid=342" '
+                    'class="viewJobLink">Back End Engineer</a>')
+        if "luxoft" in url:
+            return [{"title": "Hogan Dev", "city": "Remote Portugal", "slug": "hogan-dev-27623"}]
+        return "<p>" + "текст вакансии " * 40 + "</p>"
+
+    monkeypatch.setattr(jobs, "get", fake_get)
+    monkeypatch.setattr(jobs, "post_json", lambda url, p, ua=None: {"result": {
+        "careers_getVacancies": {"vacancies": [{"id": 26117, "job_title": "Architect", "town_id": 388}]},
+        "careers_getFilters": {"towns_list": [{"id": 388, "name": "Cyprus"}]}}[p["method"]]})
+
+    j = jobs.hibob("talogy")[0]
+    assert seen["https://talogy.careers.hibob.com/api/job-ad"] == {"companyIdentifier": "talogy"}
+    assert j[:5] == ("https://talogy.careers.hibob.com/jobs/u1", "Systems Engineer", "US, Remote",
+                     "2026-12-01", "80000–90000 USD") and "Run servers" in j[6], j
+    assert jobs.hrmanager("bankingcircle_tr")[0][:3] == ("https://c.hr/ad?p=1", "AML Officer", "London (UK)")
+    assert jobs.taleo("t.taleo.net/v2/searchResults?org=B")[0][:2] == (
+        "https://t.taleo.net/v2/viewRequisition?org=B&rid=342", "Back End Engineer")
+    assert jobs.mygames("ru-RU")[0][:3] == ("https://careers.my.games/ru-RU/26117", "Architect", "Cyprus")
+    assert jobs.luxoft("country[]=Portugal")[0][:3] == (
+        "https://career.luxoft.com/jobs/hogan-dev-27623", "Hogan Dev", "Remote Portugal")
+
+    azur = ('<a class="w" href="https://azurgames.com/ru/jobs/middle-go-developer/ ">Middle Go</a>'
+            '<a class="w" href="https://azurgames.com/ru/jobs/senior-ui-designer/ ">Senior UI</a>')
+    assert [r[0] for r in jobs.slug_jobs(azur, "https://azurgames.com/ru/jobs/")] == [
+        "https://azurgames.com/ru/jobs/middle-go-developer/",
+        "https://azurgames.com/ru/jobs/senior-ui-designer/"]
+    modsen = ('<a href="/software-development-career/head-of-java"><p>Head of Java</p>'
+              '<style>' + ' ' * 2000 + '</style></a>'
+              '<a href="/software-development-career/sales-manager">Sales Manager</a>')
+    assert [r[1] for r in jobs.slug_jobs(modsen, "https://www.modsen-software.com/x")] == [
+        "Head of Java", "Sales Manager"]
+    notion = 'href="https://brokeree.notion.site/Head-of-Marketing-424ae63f0b5180a8ad5bd6ea2df35fa4?s=1"'
+    assert jobs.notion_jobs(notion)[0][1] == "Head of Marketing"
