@@ -165,6 +165,8 @@ ATS_IN_URL = [
     ("micro1", r"(?:www\.|jobs\.)?(micro1)\.ai(?:/careers|/post/|/?$)"),
     # свой сайт Deel: список во flight-потоке www.deel.com/careers, слаг — хост
     ("deel", r"(www\.deel\.com)/careers"),
+    # Workday: слаг — «хост/сайт», локаль вида en-US в адресе пропускаем
+    ("workday", r"([a-z0-9-]+\.wd\d+\.myworkdayjobs\.com/(?!wday/)(?:[a-z]{2}-[A-Z]{2}/)?[A-Za-z0-9_-]+)"),
 ]
 
 
@@ -1342,6 +1344,58 @@ def sf_unified(s, have_text=()):
     return sf_texts(out, have_text) or None
 
 
+WD_SIZE = 20          # больше Workday за раз не отдаёт: на 50 отвечает 400
+WD_PAGES = 50         # потолок: тысяча вакансий
+WD_TEXT_MAX = 60      # карточек за обход, хвост дочитают следующие проходы
+
+
+def workday(s, have_text=()):
+    """Workday: слаг — «хост/сайт», например acronis.wd502.myworkdayjobs.com/acronis_careers.
+    Арендатор — первая часть хоста, список — POST /wday/cxs/<арендатор>/<сайт>/jobs.
+
+    В списке вместо места «8 Locations» и дата словами («Posted 3 Days Ago»).
+    Страны, точная дата и текст — в карточке вакансии, отдельным запросом.
+    Дочитываем её только для новых: у Acronis удалёнка в Португалии стоит
+    восьмой в additionalLocations, по одному заголовку её не видно."""
+    host, _, site = s.partition("/")
+    site = re.sub(r"^[a-z]{2}-[A-Z]{2}/", "", site)   # локаль из ссылки, en-US/...
+    if not site or ".myworkdayjobs.com" not in host:
+        return None
+    api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{site}"
+    out, total, left = [], 0, WD_TEXT_MAX
+    for page in range(WD_PAGES):
+        d = get(api + "/jobs", data=json.dumps({
+            "limit": WD_SIZE, "offset": page * WD_SIZE,
+            "searchText": "", "appliedFacets": {}}).encode())
+        if not isinstance(d, dict):
+            break
+        # total честный только на первой странице, дальше Workday шлёт 0
+        total = total or d.get("total") or 0
+        rows = d.get("jobPostings") or []
+        if not rows:
+            break
+        for j in rows:
+            path = j.get("externalPath")
+            if not path:
+                continue
+            url = f"https://{host}/en-US/{site}{path}"
+            where, date, text = j.get("locationsText") or "", None, None
+            if url not in have_text and left:
+                left -= 1
+                info = (get(api + path) or {}).get("jobPostingInfo") or {}
+                places = [info.get("location")] + (info.get("additionalLocations") or [])
+                where = "; ".join(p for p in places if p) or where
+                date = posted(info.get("startDate"))
+                text = plain_text(info.get("jobDescription") or "") or None
+            out.append((url, (j.get("title") or "").strip(), where, date, None, "", text))
+        if total and len(out) >= total:
+            break
+    if not total or len(out) < total - WD_SIZE:
+        # Оборванный список закрыл бы непролистанные вакансии, как у SuccessFactors
+        return None
+    return out
+
+
 def phenom(s):
     """Карьерный сайт на Phenom: список отдаёт виджет, и только POST-ом.
 
@@ -1478,7 +1532,7 @@ def luxoft(s):
 
 
 ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
-            "oracle": oracle, "comeet": comeet, "greenhouse": greenhouse, "lever": lever,
+            "oracle": oracle, "workday": workday, "comeet": comeet, "greenhouse": greenhouse, "lever": lever,
             "smartrecruiters": smartrecruiters, "workable": workable,
             "recruitee": recruitee, "teamtailor": teamtailor, "pinpoint": pinpoint,
             "personio": personio,
@@ -1951,6 +2005,8 @@ def collect(name, url, cache, known=(), described=()):
         return name, ats, slug, successfactors(slug, described), None
     if ats == "oracle":
         return name, ats, slug, oracle(slug, described), None
+    if ats == "workday":
+        return name, ats, slug, workday(slug, described), None
     if ats == "comeet":
         return name, ats, slug, comeet(slug, described), None
     if ats == "micro1":

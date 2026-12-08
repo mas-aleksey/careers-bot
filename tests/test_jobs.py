@@ -1,3 +1,4 @@
+import json
 import re
 import jobs
 
@@ -450,6 +451,67 @@ def test_oracle_fetches_text_only_for_new(monkeypatch):
     assert len(details) == 1 and 'Id=%222%22' in details[0]
     assert got[0][6] is None
     assert "Kubernetes" in got[1][6]
+
+
+def test_workday_pages_by_total_and_reads_card_only_for_new(monkeypatch):
+    """Workday: список POST-ом по 20, total честный только на первой странице.
+    Страны и текст — в карточке, её читаем только для новых вакансий."""
+    import jobs
+    lists, cards = [], []
+
+    def fake_get(url, want_json=True, data=None, **k):
+        if data:
+            body = json.loads(data)
+            lists.append((url, body))
+            off = body["offset"]
+            n = 20 if off == 0 else 1
+            return {"total": 21 if off == 0 else 0, "jobPostings": [
+                {"title": f"Dev {off + i}", "locationsText": "8 Locations",
+                 "externalPath": f"/job/Bulgaria/Dev_R-{off + i}"} for i in range(n)]}
+        cards.append(url)
+        return {"jobPostingInfo": {"location": "Bulgaria",
+                                   "additionalLocations": ["Portugal - Remote"],
+                                   "startDate": "2026-12-08",
+                                   "jobDescription": "<p>" + "Python, Go. " * 40 + "</p>"}}
+
+    monkeypatch.setattr(jobs, "get", fake_get)
+    monkeypatch.setattr(jobs, "WD_TEXT_MAX", 2)
+    base = "https://acme.wd502.myworkdayjobs.com/en-US/acme_careers"
+    got = jobs.workday("acme.wd502.myworkdayjobs.com/en-US/acme_careers",
+                       have_text={base + "/job/Bulgaria/Dev_R-0"})
+    assert len(got) == 21 and len(lists) == 2
+    assert lists[0][0] == "https://acme.wd502.myworkdayjobs.com/wday/cxs/acme/acme_careers/jobs"
+    assert lists[1][1]["offset"] == 20 and lists[1][1]["limit"] == 20
+    # известную не читаем, дальше лимит из двух карточек
+    assert cards == ["https://acme.wd502.myworkdayjobs.com/wday/cxs/acme/acme_careers/job/Bulgaria/Dev_R-1",
+                     "https://acme.wd502.myworkdayjobs.com/wday/cxs/acme/acme_careers/job/Bulgaria/Dev_R-2"]
+    assert got[0] == (base + "/job/Bulgaria/Dev_R-0", "Dev 0", "8 Locations", None, None, "", None)
+    assert got[1][2:4] == ("Bulgaria; Portugal - Remote", "2026-12-08")
+    assert "Python" in got[1][6] and "<p>" not in got[1][6]
+
+
+def test_workday_from_url_and_cut_list():
+    import jobs
+    assert jobs.from_url("https://acme.wd502.myworkdayjobs.com/en-US/acme_careers/job/X_R-1") == (
+        "workday", "acme.wd502.myworkdayjobs.com/en-US/acme_careers")
+    assert jobs.from_url("https://intapp.wd1.myworkdayjobs.com/Intapp") == (
+        "workday", "intapp.wd1.myworkdayjobs.com/Intapp")
+    # слаг без сайта — в сеть не ходим
+    assert jobs.workday("acme.wd502.myworkdayjobs.com") is None
+
+
+def test_workday_cut_list_is_not_a_board(monkeypatch):
+    """Вторая страница не ответила: неполный список закрыл бы живые вакансии."""
+    import jobs
+
+    def fake_get(url, want_json=True, data=None, **k):
+        if data and json.loads(data)["offset"] == 0:
+            return {"total": 45, "jobPostings": [
+                {"title": "Dev", "externalPath": f"/job/X_R-{i}"} for i in range(20)]}
+        return None
+
+    monkeypatch.setattr(jobs, "get", fake_get)
+    assert jobs.workday("acme.wd1.myworkdayjobs.com/acme") is None
 
 
 def test_oracle_needs_expand_and_pages_by_total(monkeypatch):
