@@ -637,6 +637,36 @@ def test_successfactors_unified_search_json(monkeypatch):
     assert jobs.successfactors("careers.vestas.com", have_text=ALL_SF_URLS) is None
 
 
+def test_successfactors_unified_unstable_order_merges_sorts(monkeypatch):
+    """Порядок новой выдачи плавает: страницы повторяют одни вакансии и
+    теряют другие. Один проход не добирает до totalJobs больше страницы —
+    листаем с другой сортировкой и объединяем, а не бросаем весь обход."""
+    import json as js, jobs
+    sorts = []
+
+    def card(i):
+        return {"response": {"id": str(i), "urlTitle": f"Job-{i}",
+                             "unifiedStandardTitle": f"Job {i}", "jobLocationShort": []}}
+
+    def fake_get(url, want_json=True, data=None, **k):
+        if "/search/" in url:
+            return "<html></html>"
+        body = js.loads(data)
+        if body["pageNumber"] == 0:
+            sorts.append(body.get("sortBy"))
+        page = body["pageNumber"]
+        if page >= 3:
+            return {"totalJobs": 30, "jobSearchResult": []}
+        # первый проход приносит 0..9 трижды, второй — 0..29 целиком
+        base = 0 if body.get("sortBy") == "recent" else page * 10
+        return {"totalJobs": 30, "jobSearchResult": [card(base + n) for n in range(10)]}
+
+    monkeypatch.setattr(jobs, "get", fake_get)
+    got = jobs.successfactors("careers.vestas.com", have_text=ALL_SF_URLS)
+    assert got is not None and len(got) == 30
+    assert sorts == ["recent", "title"]
+
+
 class ALL_SF_URLS:
     """Множество, в котором «лежит» любой адрес: имитирует базу, где описание
     уже есть у всех вакансий."""

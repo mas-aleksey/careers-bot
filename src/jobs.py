@@ -1307,6 +1307,10 @@ def successfactors(s, have_text=()):
 
 
 SF_API_PAGES = 150    # потолок новой выдачи: по 10 строк, у Vestas 866
+# Порядок новой выдачи нестабилен при любой сортировке: вакансии с одинаковым
+# ключом переезжают между страницами, одни приходят дважды, другие ни разу.
+# У Vestas 09.12.2026 проход дал 809 разных из 828, четыре прохода вместе — все.
+SF_API_SORTS = ("recent", "title", "relevance", None)
 
 
 def sf_unified(s, have_text=()):
@@ -1314,28 +1318,33 @@ def sf_unified(s, have_text=()):
     десять вакансий, счётчик totalJobs. Даты публикации в ответе нет.
 
     Адрес собираем как в старой таблице — /job/<urlTitle>/<id>/: по нему
-    открывается карточка с текстом, тот же sf_texts его и дочитывает."""
+    открывается карточка с текстом, тот же sf_texts его и дочитывает.
+    Не добрали до счётчика — листаем заново с другой сортировкой и объединяем."""
     out, have, total = [], set(), 0
-    for page in range(SF_API_PAGES):
-        d = get(f"https://{s}/services/recruiting/v1/jobs", data=json.dumps({
-            "keywords": "", "locale": "en_GB", "location": "",
-            "pageNumber": page, "sortBy": "recent"}).encode())
-        if not isinstance(d, dict):
-            break
-        total = d.get("totalJobs") or total
-        rows = [x.get("response") or {} for x in d.get("jobSearchResult") or []]
-        if not rows:
-            break
-        for j in rows:
-            if not j.get("id") or not j.get("urlTitle"):
-                continue
-            # urlTitle приходит с «&amp;»: модель вернула бы адрес с «&» и не нашла вакансию
-            url = f"https://{s}/job/{html_mod.unescape(j['urlTitle'])}/{j['id']}/"
-            if url in have:
-                continue
-            have.add(url)
-            out.append((url, plain_text(j.get("unifiedStandardTitle") or "") or "",
-                        "; ".join(j.get("jobLocationShort") or []), None, None, "", None))
+    for sort in SF_API_SORTS:
+        for page in range(SF_API_PAGES):
+            body = {"keywords": "", "locale": "en_GB", "location": "", "pageNumber": page}
+            if sort:
+                body["sortBy"] = sort
+            d = get(f"https://{s}/services/recruiting/v1/jobs", data=json.dumps(body).encode())
+            if not isinstance(d, dict):
+                break
+            total = d.get("totalJobs") or total
+            rows = [x.get("response") or {} for x in d.get("jobSearchResult") or []]
+            if not rows:
+                break
+            for j in rows:
+                if not j.get("id") or not j.get("urlTitle"):
+                    continue
+                # urlTitle приходит с «&amp;»: модель вернула бы адрес с «&» и не нашла вакансию
+                url = f"https://{s}/job/{html_mod.unescape(j['urlTitle'])}/{j['id']}/"
+                if url in have:
+                    continue
+                have.add(url)
+                out.append((url, plain_text(j.get("unifiedStandardTitle") or "") or "",
+                            "; ".join(j.get("jobLocationShort") or []), None, None, "", None))
+            if total and len(have) >= total:
+                break
         if total and len(have) >= total:
             break
     if not total or len(out) < total - SF_PAGE:
