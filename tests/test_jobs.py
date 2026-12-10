@@ -54,7 +54,7 @@ def test_embedded_payload_parsed(monkeypatch):
 
 def test_every_adapter_is_registered():
     for name in ("ashby", "greenhouse", "lever", "smartrecruiters", "workable",
-                 "recruitee", "teamtailor", "pinpoint", "breezy"):
+                 "recruitee", "teamtailor", "pinpoint", "breezy", "jazzhr"):
         assert callable(jobs.ADAPTERS[name])
 
 
@@ -1865,3 +1865,44 @@ def test_wordpress_falls_back_to_rss_when_rest_is_closed(monkeypatch):
     seen.clear()
     assert jobs.wordpress("x.test") is None
     assert not any("/feed/" in u for u in seen)
+
+
+JAZZ_LIST = """<h2 class='page-title page-title-open'>Current Openings</h2><ul class='list-group'>
+<li class="list-group-item"><h3 class='list-group-item-heading'>
+  <a href="https://acme.applytojob.com/apply/4gRsv6wUuX/Data-Engineer">
+    Data Engineer &amp; ML                                    </a></h3>
+  <ul class='list-inline list-group-item-text'><li><i class='fa fa-map-marker'></i>Remote</li></ul></li>
+<li class="list-group-item"><h3 class='list-group-item-heading'>
+  <a href="https://acme.applytojob.com/apply/Zx9/QA-Analyst">QA Analyst</a></h3>
+  <ul class='list-inline list-group-item-text'><li><i class='fa fa-map-marker'></i>Lisbon, PT</li></ul></li>
+</ul>"""
+
+JAZZ_CARD = """<script type="application/ld+json">{"@type": "JobPosting",
+"url": "https://acme.applytojob.com/apply/4gRsv6wUuX/Data-Engineer", "title": "Data Engineer",
+"datePosted": "2026-12-08", "description": "<p>Spark &amp; Airflow</p>",
+"jobLocation": {"@type": "Place", "address": {"addressCountry": "US"}}}</script>"""
+
+
+def test_jazzhr_reads_list_place_and_card_text(monkeypatch):
+    """Место — из списка («Remote»), а не страна юрлица из schema.org карточки."""
+    gets = []
+
+    def fake_get(url, **kw):
+        gets.append(url)
+        return JAZZ_LIST if url.endswith("/apply") else JAZZ_CARD
+
+    monkeypatch.setattr(jobs, "get", fake_get)
+    rows = jobs.jazzhr("acme", described={"https://acme.applytojob.com/apply/Zx9/QA-Analyst"})
+    assert rows == [
+        ("https://acme.applytojob.com/apply/4gRsv6wUuX/Data-Engineer", "Data Engineer & ML",
+         "Remote", "2026-12-08", None, "", "Spark & Airflow"),
+        ("https://acme.applytojob.com/apply/Zx9/QA-Analyst", "QA Analyst",
+         "Lisbon, PT", None, None, "", None)]
+    assert gets == ["https://acme.applytojob.com/apply",
+                    "https://acme.applytojob.com/apply/4gRsv6wUuX/Data-Engineer"]
+
+    gets.clear()
+    assert len(jobs.jazzhr("acme")) == 2 and len(gets) == 1     # разведка без карточек
+    assert jobs.from_url("https://acme.applytojob.com/apply") == ("jazzhr", "acme")
+    monkeypatch.setattr(jobs, "get", lambda url, **kw: "<html>404</html>")
+    assert jobs.jazzhr("acme") is None

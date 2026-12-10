@@ -159,6 +159,7 @@ ATS_IN_URL = [
     ("revolut", r"(www\.revolut\.com)/(?:[a-z]{2}-[A-Z]{2}/)?careers"),
     ("pinpoint", r"([a-z0-9-]+)\.pinpointhq\.com"),
     ("breezy", r"([a-z0-9-]+)\.breezy\.hr"),
+    ("jazzhr", r"([a-z0-9-]+)\.applytojob\.com"),
     # своя витрина Comeet: comeet.com/jobs/<компания>/<id>, слаг — адрес без схемы
     ("comeet", r"((?:www\.)?comeet\.com/jobs/[a-z0-9-]+/[0-9A-Z.]+)"),
     # свой портал micro1: список отдаёт их API, слаг — просто имя
@@ -542,6 +543,36 @@ def breezy(s, described=None):
             left -= 1
         out.append((j["url"], j["name"], place, posted(j.get("published_date")),
                     j.get("salary") or None, "", text))
+    return out
+
+
+JAZZ_ROW = re.compile(
+    r'<li class="list-group-item">.*?<a href="(?P<url>https://[a-z0-9-]+\.applytojob\.com/apply/[A-Za-z0-9]+/[^"]*)">'
+    r'(?P<title>.*?)</a>.*?fa-map-marker[^>]*></i>(?P<place>[^<]*)', re.S)
+
+
+def jazzhr(s, described=None):
+    """JazzHR: витрина <компания>.applytojob.com/apply — обычный HTML, ключа и
+    JSON нет. Место берём из списка: в schema.org карточки стоит страна
+    юрлица («Remote: US» у Nitka при «Remote» в списке). Текст и дату —
+    из schema.org карточки, только тем, у кого текста ещё нет; described=None —
+    разведка по имени, карточек не качаем."""
+    page = get(f"https://{s}.applytojob.com/apply", want_json=False)
+    if not isinstance(page, str) or "list-group" not in page:
+        return None
+    out, left = [], BREEZY_TEXT_MAX if described is not None else 0
+    for m in JAZZ_ROW.finditer(page):
+        url = m.group("url")
+        title = html_mod.unescape(re.sub(r"\s+", " ", m.group("title"))).strip()
+        place = html_mod.unescape(m.group("place")).strip()
+        date = text = None
+        if left and url not in described:
+            card = get(url, want_json=False)
+            rows = jsonld_jobs(card) if isinstance(card, str) else []
+            if rows:
+                date, text = rows[0][3], rows[0][6]
+            left -= 1
+        out.append((url, title, place, date, None, "", text))
     return out
 
 
@@ -1593,6 +1624,7 @@ ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "aviasales": aviasales,
             "micro1": micro1,
             "breezy": breezy,
+            "jazzhr": jazzhr,
             "deel": deel,
             "hibob": hibob,
             "hrmanager": hrmanager,
@@ -2059,6 +2091,8 @@ def collect(name, url, cache, known=(), described=()):
         return name, ats, slug, micro1(slug, described), None
     if ats == "breezy":
         return name, ats, slug, breezy(slug, described), None
+    if ats == "jazzhr":
+        return name, ats, slug, jazzhr(slug, described), None
     if ats == "deel":
         return name, ats, slug, deel(slug, described), None
     if ats == "workable":
