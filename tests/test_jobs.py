@@ -1833,3 +1833,35 @@ def test_new_boards_2026_12_05(monkeypatch):
         "Head of Java", "Sales Manager"]
     notion = 'href="https://brokeree.notion.site/Head-of-Marketing-424ae63f0b5180a8ad5bd6ea2df35fa4?s=1"'
     assert jobs.notion_jobs(notion)[0][1] == "Head of Marketing"
+
+
+WP_FEED = """<?xml version="1.0"?><rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<title>Jobs</title><link>https://x.test/en/jobs/</link>
+<item><title>Risk Analyst &#038; Trainee</title><link>https://x.test/en/jobs/risk/</link>
+<pubDate>Wed, 09 Dec 2026 19:12:55 +0000</pubDate>
+<content:encoded><![CDATA[<p>Python &amp; SQL</p>]]></content:encoded></item>
+</channel></rss>"""
+
+
+def test_wordpress_falls_back_to_rss_when_rest_is_closed(monkeypatch):
+    """BNP закрыл WP REST от анонимов (401), лента /en/jobs/feed/ открыта."""
+    seen = []
+
+    def fake_get(url, **kw):
+        seen.append(url)
+        if "/wp-json/" in url:
+            return {"code": "rest_forbidden"}
+        if url == "https://x.test/en/jobs/feed/?paged=1":
+            return WP_FEED
+        return None                       # корень без языка и вторая страница — 404
+
+    monkeypatch.setattr(jobs, "get", fake_get)
+    (row,) = jobs.wordpress("x.test/jobs", known={"https://x.test/en/jobs/risk/"})
+    assert row == ("https://x.test/en/jobs/risk/", "Risk Analyst & Trainee", "",
+                   "2026-12-09", None, "", "Python & SQL")
+    assert "https://x.test/en/jobs/feed/?paged=2" in seen
+
+    # Поиск доски без типа ленту не трогает: лишние запросы к чужим сайтам.
+    seen.clear()
+    assert jobs.wordpress("x.test") is None
+    assert not any("/feed/" in u for u in seen)

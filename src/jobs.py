@@ -4,7 +4,7 @@
 Компании добавляются через бота и живут в таблице companies. У кого нет
 читаемой доски — следим за изменением карьерной страницы по хешу.
 """
-import ast, hashlib, http.client, json, os, re, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
+import ast, email.utils, hashlib, http.client, json, os, re, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 import html as html_mod
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -590,7 +590,11 @@ def wordpress(s, known=()):
     wp_places со страницы вакансии."""
     host, _, kind = s.partition("/")
     for kind in ([kind] if kind else WP_TYPES):
-        out = _wp_type(host, kind)
+        # REST сайт может закрыть от анонимов (у BNP с 2026-12 — 401
+        # rest_forbidden), а RSS-лента того же типа записи остаётся открытой.
+        # Ленту пробуем только для типа из реестра: при поиске доски это
+        # лишние запросы к каждому сайту без вакансий.
+        out = _wp_type(host, kind) or (s != host and _wp_feed(host, kind))
         if out:
             # У Akvelon тип vacancy не отдаёт content через REST: поле просто
             # не зарегистрировано. Текст дочитываем со страницы вакансии.
@@ -641,6 +645,39 @@ def _wp_type(host, kind):
                         "", posted(j.get("date")), None, "",
                         plain_text((j.get("content") or {}).get("rendered", ""))))
     return out
+
+RSS_CONTENT = "{http://purl.org/rss/1.0/modules/content/}encoded"
+
+
+def _wp_feed(host, kind):
+    """RSS-лента типа записи: /<тип>/feed/, у многоязычного сайта под /en/.
+    По 10 записей на страницу, ?paged=N; за последней — 404 или пустой канал.
+    Те же поля, что в REST: ссылка, заголовок, дата и полный текст."""
+    for prefix in ("", "en/"):
+        out = []
+        for page in range(1, 41):        # 400 вакансий, у BNP 18 страниц
+            body = get(f"https://{host}/{prefix}{kind}/feed/?paged={page}", want_json=False)
+            try:
+                items = ET.fromstring(body).iter("item") if isinstance(body, str) else ()
+            except ET.ParseError:
+                items = ()
+            rows = []
+            for it in items:
+                try:
+                    date = email.utils.parsedate_to_datetime(it.findtext("pubDate") or "")
+                except (TypeError, ValueError):
+                    date = None
+                rows.append(((it.findtext("link") or "").strip(),
+                             html_mod.unescape(it.findtext("title") or ""), "",
+                             date.date().isoformat() if date else None, None, "",
+                             plain_text(it.findtext(RSS_CONTENT) or "")))
+            if not rows:
+                break
+            out += rows
+        if out:
+            return out
+    return None
+
 
 def title_slug(title):
     """Слаг заголовка, как его строят Revolut и Revolut People."""
