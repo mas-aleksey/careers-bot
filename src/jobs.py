@@ -1893,8 +1893,10 @@ def linked_jobs(html, url, is_job=job_id_like):
     if not root:
         return []
     out, seen = [], set()
-    # MODSEN: внутри каждой ссылки блок <style>, и она не влезает в 1200 символов
+    # MODSEN: внутри каждой ссылки блок <style>, и она не влезает в 1200 символов.
+    # С 14.12 блоков нет, но атрибуты style и class раздувают карточку до 1443.
     html = re.sub(r"<style[^>]*>.*?</style>", "", html, flags=re.S)
+    html = re.sub(r"""\s(?:style|class)=(?:"[^"]*"|'[^']*')""", "", html)
     for m in LINKED_JOB.finditer(html):
         parts = [t.strip() for t in re.split(r"<[^>]+>", m.group("body"))]
         parts = [t for t in parts if t not in SEPARATORS]

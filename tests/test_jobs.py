@@ -1831,6 +1831,11 @@ def test_new_boards_2026_12_05(monkeypatch):
               '<a href="/software-development-career/sales-manager">Sales Manager</a>')
     assert [r[1] for r in jobs.slug_jobs(modsen, "https://www.modsen-software.com/x")] == [
         "Head of Java", "Sales Manager"]
+    # без <style>, но с длинными атрибутами style/class в каждом теге карточки
+    attrs = ' class="styles_typography__O8Urt" style="--typography-color:var(--color-dark-gray)"'
+    card = (f'<a{attrs} href="/software-development-career/go-engineer"><p{attrs}>Go Engineer</p>'
+            + f'<div{attrs}><span{attrs}></span><p{attrs}>On-site</p></div>' * 8 + '</a>')
+    assert [r[1] for r in jobs.slug_jobs(card, "https://www.modsen-software.com/x", 1)] == ["Go Engineer"]
     notion = 'href="https://brokeree.notion.site/Head-of-Marketing-424ae63f0b5180a8ad5bd6ea2df35fa4?s=1"'
     assert jobs.notion_jobs(notion)[0][1] == "Head of Marketing"
 
