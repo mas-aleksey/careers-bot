@@ -1608,6 +1608,48 @@ def luxoft(s):
     return page_text(out, "") if out else out
 
 
+SVITLA_API = "https://svitla.com/career/api/v1/jobs/public?page={}"
+
+
+def svitla(s):
+    """Svitla Systems: своя витрина svitla.com/career, SPA поверх открытого
+    /career/api/v1/jobs/public — по 12 вакансий на страницу, с текстом.
+
+    Место работы собрано из options (REMOTE, HYBRID, ONSITE) и стран: города
+    там почти всегда «Any city», а страна бывает и «Europe» — для гейта это
+    главное. Без режима «Argentina» выглядела бы офисом."""
+    out, seen = [], set()
+    for page in range(1, 40):
+        d = get(SVITLA_API.format(page))
+        if not isinstance(d, dict) or not d.get("items"):
+            break
+        for j in d["items"]:
+            slug = j.get("slug")
+            if not slug or slug in seen or j.get("status", "active") != "active":
+                continue
+            seen.add(slug)
+            places = [c["city"]["name"] + ", " + c["city"].get("country", "")
+                      for c in j.get("jobCities") or []
+                      if (c.get("city") or {}).get("name") not in (None, "", "Any city")]
+            countries = [c["country"]["name"] for c in j.get("jobCountries") or []
+                         if (c.get("country") or {}).get("name")]
+            mode = "/".join(o["name"].capitalize() for o in j.get("options") or []
+                            if o.get("name"))
+            where = "; ".join(places or countries)
+            loc = " — ".join(x for x in (mode, where) if x)
+            text = plain_text(" ".join(
+                [j.get("fullDescription") or ""] +
+                [f"<h3>{x.get('title') or ''}</h3>{x.get('singleColumnContent') or ''}"
+                 f"{x.get('leftColumnContent') or ''}{x.get('rightColumnContent') or ''}"
+                 for x in j.get("sections") or [] if not x.get("isHidden")]))
+            out.append((f"https://svitla.com/career/job/{slug}",
+                        (j.get("position") or "").strip(), loc,
+                        posted(j.get("creationDate")), None, "", text))
+        if page >= (d.get("pages") or 0):
+            break
+    return out or None
+
+
 ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "oracle": oracle, "workday": workday, "comeet": comeet, "greenhouse": greenhouse, "lever": lever,
             "smartrecruiters": smartrecruiters, "workable": workable,
@@ -1630,7 +1672,8 @@ ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "hrmanager": hrmanager,
             "taleo": taleo,
             "mygames": mygames,
-            "luxoft": luxoft}
+            "luxoft": luxoft,
+            "svitla": svitla}
 
 
 def own_teamtailor(url):

@@ -1911,3 +1911,38 @@ def test_jazzhr_reads_list_place_and_card_text(monkeypatch):
     assert jobs.from_url("https://acme.applytojob.com/apply") == ("jazzhr", "acme")
     monkeypatch.setattr(jobs, "get", lambda url, **kw: "<html>404</html>")
     assert jobs.jazzhr("acme") is None
+
+
+def test_svitla_reads_public_api_with_mode_and_countries(monkeypatch):
+    """Svitla: витрина-SPA поверх /career/api/v1/jobs/public. Место — режим
+    плюс страны («Any city» не в счёт), текст — описание и видимые секции,
+    листаем до pages."""
+    import jobs
+    pages = {
+        jobs.SVITLA_API.format(1): {"pages": 2, "items": [
+            {"slug": "platform-engineer-1", "position": " Platform Engineer ",
+             "status": "active", "creationDate": "2026-12-15T22:06:53.000Z",
+             "fullDescription": "<p>Svitla&nbsp;is looking</p>",
+             "sections": [{"title": "Requirements", "singleColumnContent": "<li>GCP</li>"},
+                          {"title": "Hidden", "isHidden": True, "singleColumnContent": "секрет"}],
+             "options": [{"name": "REMOTE"}],
+             "jobCountries": [{"country": {"name": "Europe"}}],
+             "jobCities": [{"city": {"name": "Any city", "country": "Europe"}}]}]},
+        jobs.SVITLA_API.format(2): {"pages": 2, "items": [
+            {"slug": "java-2", "position": "Java Engineer",
+             "options": [{"name": "HYBRID"}],
+             "jobCountries": [{"country": {"name": "Poland"}}],
+             "jobCities": [{"city": {"name": "Kraków", "country": "Poland"}}]}]},
+    }
+    asked = []
+    monkeypatch.setattr(jobs, "get", lambda u, **k: asked.append(u) or pages.get(u))
+    got = jobs.svitla("svitla.com")
+    assert [r[:4] for r in got] == [
+        ("https://svitla.com/career/job/platform-engineer-1", "Platform Engineer",
+         "Remote — Europe", "2026-12-15"),
+        ("https://svitla.com/career/job/java-2", "Java Engineer",
+         "Hybrid — Kraków, Poland", None)]
+    assert "Requirements GCP" in got[0][6] and "секрет" not in got[0][6]
+    assert len(asked) == 2 and jobs.ADAPTERS["svitla"] is jobs.svitla
+    monkeypatch.setattr(jobs, "get", lambda u, **k: {"pages": 0, "items": []})
+    assert jobs.svitla("svitla.com") is None
