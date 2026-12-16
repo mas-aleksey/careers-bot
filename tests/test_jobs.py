@@ -1946,3 +1946,17 @@ def test_svitla_reads_public_api_with_mode_and_countries(monkeypatch):
     assert len(asked) == 2 and jobs.ADAPTERS["svitla"] is jobs.svitla
     monkeypatch.setattr(jobs, "get", lambda u, **k: {"pages": 0, "items": []})
     assert jobs.svitla("svitla.com") is None
+
+
+def test_briohr_details_links_need_an_id():
+    """BrioHR: вакансия — /<доска>/details/<24 hex>, карьерного слова в пути
+    нет. «details» без id-хвоста (раздел сайта) вакансией не считается."""
+    import jobs
+    html = ('<a href="/valetax-p1yhoguq6h/details/6a053a59df327e568d040ff1" class="position">'
+            'Customer Service Executive, MENA</a>'
+            '<a class="button" href="/valetax-p1yhoguq6h/details/6a053a59df327e568d040ff1">View job</a>'
+            '<a href="/product/details/pricing">Pricing</a>')
+    rows = jobs.linked_jobs(html, "https://boards.briohr.com/valetax-p1yhoguq6h")
+    assert [r[:2] for r in rows] == [(
+        "https://boards.briohr.com/valetax-p1yhoguq6h/details/6a053a59df327e568d040ff1",
+        "Customer Service Executive, MENA")]

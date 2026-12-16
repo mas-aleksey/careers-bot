@@ -1772,8 +1772,10 @@ def next_data(html):
 # job_id_like: одной регуляркой это не выражается без ложных срабатываний.
 # Окно тела 1200, а не 600: у Findev карточка с грейдом и списком стран
 # длиннее, и на 600 из восьми вакансий читались три.
+# BrioHR (boards.briohr.com/<доска>/details/<24 hex>) карьерного слова в пути
+# не держит вовсе — «details» берём только с id-хвостом, его проверит job_id_like.
 LINKED_JOB = re.compile(
-    r'<a[^>]+href="(?P<href>[^"]*/(?:[\w-]+-)?(?:careers?|jobs?|karriere|vacanc\w*|open-positions|positions?)/'
+    r'<a[^>]+href="(?P<href>[^"]*/(?:[\w-]+-)?(?:careers?|jobs?|karriere|vacanc\w*|open-positions|positions?|details)/'
     r'[^"]*)"[^>]*>(?P<body>.{0,1200}?)</a>', re.S)
 SEPARATORS = {"—", "-", "–", "·", "|", ",", ""}
 
