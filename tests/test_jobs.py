@@ -1948,6 +1948,39 @@ def test_svitla_reads_public_api_with_mode_and_countries(monkeypatch):
     assert jobs.svitla("svitla.com") is None
 
 
+def test_listee_reads_public_api_and_texts_only_new(monkeypatch):
+    """Listee: SPA поверх /api/vacancies. Место — формат плюс города
+    («worldwide» бывает и у гибрида), текст — из карточки, только у новых;
+    разведка (described=None) карточек не качает."""
+    import jobs
+    host = "career.example.com"
+    api = {
+        f"https://{host}/api/vacancies": {"total": 3, "items": [
+            {"slug": "backend-engineer-5", "title": " Backend Engineer ",
+             "workFormat": "remote", "locations": ["worldwide"]},
+            {"slug": "accountant", "title": "Accountant",
+             "workFormat": "office", "locations": ["tashkent"]},
+            {"slug": "legal", "title": "Legal", "workFormat": "hybrid", "locations": []}]},
+        f"https://{host}/api/vacancies/backend-engineer-5": {"translation": {
+            "title": "Backend Engineer", "aboutTeam": "Trust &amp; Safety",
+            "whatToDo": "— Own delivery", "whatElseCool": None}},
+    }
+    asked = []
+    monkeypatch.setattr(jobs, "get", lambda u, **k: asked.append(u) or api.get(u))
+    assert len(jobs.listee(host)) == 3 and len(asked) == 1      # разведка без карточек
+    asked.clear()
+    got = jobs.listee(host, {f"https://{host}/vacancies/accountant"})
+    assert [r[:3] for r in got] == [
+        (f"https://{host}/vacancies/backend-engineer-5", "Backend Engineer", "Remote — Worldwide"),
+        (f"https://{host}/vacancies/accountant", "Accountant", "Office — Tashkent"),
+        (f"https://{host}/vacancies/legal", "Legal", "Hybrid")]
+    assert got[0][6] == "Trust & Safety — Own delivery" and got[1][6] is None
+    assert f"https://{host}/api/vacancies/accountant" not in asked
+    assert jobs.ADAPTERS["listee"] is jobs.listee
+    monkeypatch.setattr(jobs, "get", lambda u, **k: {"error": {"code": "not_found"}})
+    assert jobs.listee(host) is None
+
+
 def test_briohr_details_links_need_an_id():
     """BrioHR: вакансия — /<доска>/details/<24 hex>, карьерного слова в пути
     нет. «details» без id-хвоста (раздел сайта) вакансией не считается."""

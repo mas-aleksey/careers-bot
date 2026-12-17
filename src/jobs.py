@@ -1650,6 +1650,39 @@ def svitla(s):
     return out or None
 
 
+LISTEE_TEXT = ("aboutTeam", "whatToDo", "whatWeExpect", "whatElseCool")
+
+
+def listee(s, described=None):
+    """Listee: своя витрина career.listee-team.com, SPA на Vue поверх открытого
+    /api/vacancies — в HTML вакансий нет. В списке только формат и города,
+    текст — в карточке /api/vacancies/<слаг>, качаем его тем, у кого текста
+    ещё нет; described=None — разведка, карточек не трогаем.
+
+    Место — формат плюс города: «worldwide» в списке стоит и у гибрида,
+    без формата он выглядел бы удалёнкой."""
+    d = get(f"https://{s}/api/vacancies")
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
+        return None
+    out, left = [], BREEZY_TEXT_MAX if described is not None else 0
+    for j in d["items"]:
+        slug = j.get("slug")
+        if not slug:
+            continue
+        url = f"https://{s}/vacancies/{slug}"
+        where = ", ".join(x.capitalize() for x in j.get("locations") or [])
+        loc = " — ".join(x for x in ((j.get("workFormat") or "").capitalize(), where) if x)
+        text = None
+        if left and url not in described:
+            card = get(f"https://{s}/api/vacancies/{slug}")
+            tr = card.get("translation") if isinstance(card, dict) else None
+            if isinstance(tr, dict):
+                text = plain_text("\n\n".join(tr.get(k) or "" for k in LISTEE_TEXT)) or None
+            left -= 1
+        out.append((url, (j.get("title") or "").strip(), loc, None, None, "", text))
+    return out or None
+
+
 ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "oracle": oracle, "workday": workday, "comeet": comeet, "greenhouse": greenhouse, "lever": lever,
             "smartrecruiters": smartrecruiters, "workable": workable,
@@ -1673,7 +1706,8 @@ ADAPTERS = {"ashby": ashby, "phenom": phenom, "successfactors": successfactors,
             "taleo": taleo,
             "mygames": mygames,
             "luxoft": luxoft,
-            "svitla": svitla}
+            "svitla": svitla,
+            "listee": listee}
 
 
 def own_teamtailor(url):
@@ -2142,6 +2176,8 @@ def collect(name, url, cache, known=(), described=()):
         return name, ats, slug, jazzhr(slug, described), None
     if ats == "deel":
         return name, ats, slug, deel(slug, described), None
+    if ats == "listee":
+        return name, ats, slug, listee(slug, described), None
     if ats == "workable":
         return name, ats, slug, workable(slug, probe=False), None
     if ats == "revolut":
