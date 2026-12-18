@@ -898,30 +898,47 @@ def epam(s):
     return out or None
 
 
-def atlassian(s):
-    """Свой эндпоинт поверх iCIMS, ключа не требует — вопреки тому, что
-    отвечает соседний /endpoint/careers/listing без «s» на конце.
+ATL_JOB = re.compile(r'\{"sys":\{"id":"[^"]+"\},"fields":\{"applyUrl"')
+
+
+def atlassian(s, described=None):
+    """Atlassian поверх iCIMS. С 2026-12-17 /endpoint/careers/listings отдаёт
+    пустой список, а вакансии зашиты JSON-ом в страницу all-jobs (блок
+    careersGallery, записи Contentful). Даты и текста там нет. Текст — со
+    страницы details/<id> между двумя кнопками «Apply for this job», только
+    тем, у кого его ещё нет; described=None — разведка, карточек не качаем.
+    Ссылка — applyUrl без mode=apply: под ней вакансии уже лежат в базе.
 
     Локации приходят в три колена с индексом и повтором страны
     («Bengaluru - India -   Bengaluru,  560071 India»); берём первые два
     и убираем дубль, иначе строка не лезет в карточку и мешает гео-отсеву."""
-    d = get(f"https://{s}/endpoint/careers/listings")
-    if not isinstance(d, list):
+    page = get(f"https://{s}/company/careers/all-jobs", want_json=False)
+    if not isinstance(page, str):
         return None
-    out = []
-    for j in d:
-        post = j.get("portalJobPost") or {}
+    dec, seen, out = json.JSONDecoder(), set(), []
+    left = BREEZY_TEXT_MAX if described is not None else 0
+    for m in ATL_JOB.finditer(page):
+        try:
+            j = dec.raw_decode(page, m.start())[0]["fields"]
+        except ValueError:
+            continue
+        url = (j.get("applyUrl") or "").split("?")[0]
+        if not url or url in seen:
+            continue
+        seen.add(url)
         places = []
         for loc in j.get("locations") or []:
             parts = [x.strip() for x in loc.split(" - ")[:2] if x.strip()]
             short = " - ".join(dict.fromkeys(parts))
             if short and short not in places:
                 places.append(short)
-        out.append((post.get("portalUrl") or j.get("applyUrl") or "",
-                    j.get("title") or "", ", ".join(places[:4]),
-                    str(post.get("updatedDate") or "")[:10] or None, None, "",
-                    plain_text(" ".join(filter(None, (j.get("overview"),
-                        j.get("responsibilities"), j.get("qualifications")))))))
+        text = None
+        if left and url not in described and j.get("id"):
+            card = get(f"https://{s}/company/careers/details/{j['id']}", want_json=False)
+            parts = card.split("Apply for this job</a>") if isinstance(card, str) else []
+            text = plain_text(parts[1]) if len(parts) > 2 else None
+            left -= 1
+        out.append((url, j.get("title") or "", ", ".join(places[:4]), None, None, "", text))
     return out or None
 
 # Класс бывает с префиксом Tailwind: TaxDome 2026-10-31 сменил на tw-stretched-link.
@@ -2178,6 +2195,8 @@ def collect(name, url, cache, known=(), described=()):
         return name, ats, slug, deel(slug, described), None
     if ats == "listee":
         return name, ats, slug, listee(slug, described), None
+    if ats == "atlassian":
+        return name, ats, slug, atlassian(slug, described), None
     if ats == "workable":
         return name, ats, slug, workable(slug, probe=False), None
     if ats == "revolut":

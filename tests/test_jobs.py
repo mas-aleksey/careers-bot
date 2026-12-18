@@ -993,23 +993,36 @@ def test_aristek_keeps_only_flagged_open_and_fixes_host(monkeypatch):
     assert row[6] == "Про компанию Required Skills: 5+ years of Go"
 
 
-ATL_LISTING = [{
-    "portalJobPost": {"portalUrl": "https://globalcareers-atlassian.icims.com/jobs/1/x/job",
-                      "updatedDate": "2026-09-24 03:33 PM"},
-    "title": "Senior Backend Engineer",
-    "applyUrl": "https://globalcareers-atlassian.icims.com/jobs/1/x/job?mode=apply",
-    "locations": ["Bengaluru - India -   Bengaluru,  560071 India",
-                  "Remote - Remote", "Remote - UK - Remote"],
-}]
+ATL_PAGE = ('<script>{"type":"careersGallery","parameters":{"data":{"type":"json","value":['
+            '{"sys":{"id":"a1"},"fields":{"applyUrl":"https://globalcareers-atlassian.icims.com'
+            '/jobs/1/x/job?mode=apply","category":"Engineering","id":"1","locations":'
+            '["Bengaluru - India -   Bengaluru,  560071 India","Remote - Remote",'
+            '"Remote - UK - Remote"],"title":"Senior Backend Engineer","type":null}},'
+            '{"sys":{"id":"a2"},"fields":{"applyUrl":"https://globalcareers-atlassian.icims.com'
+            '/jobs/2/y/job?mode=apply","id":"2","locations":["Remote - Remote"],'
+            '"title":"Data Engineer","type":null}}]}}}</script>')
+ATL_CARD = ('<a href="x">Apply for this job</a><div><p>Build data &amp; platforms</p></div>'
+            '<a href="x">Apply for this job</a><footer>Products Jira</footer>')
 
 
-def test_atlassian_shortens_locations_and_skips_apply_url(monkeypatch):
-    """Локации приходят в три колена с индексом; ссылка нужна без mode=apply."""
-    monkeypatch.setattr(jobs, "get", lambda url, **kw: ATL_LISTING)
-    url, title, where, when = jobs.atlassian("www.atlassian.com")[0][:4]
-    assert url.endswith("/job") and "mode=apply" not in url
-    assert where == "Bengaluru - India, Remote, Remote - UK"
-    assert (title, when) == ("Senior Backend Engineer", "2026-09-24")
+def test_atlassian_reads_gallery_and_fetches_only_missing_text(monkeypatch):
+    """С 2026-12-17 список пуст в API и лежит JSON-ом в странице all-jobs;
+    локации в три колена с индексом; ссылка — без mode=apply, как в базе."""
+    pages = []
+    def fake(url, **kw):
+        pages.append(url)
+        return ATL_PAGE if url.endswith("/all-jobs") else ATL_CARD
+    monkeypatch.setattr(jobs, "get", fake)
+    first, second = jobs.atlassian("www.atlassian.com",
+                                   described={"https://globalcareers-atlassian.icims.com/jobs/1/x/job"})
+    assert first[:4] == ("https://globalcareers-atlassian.icims.com/jobs/1/x/job",
+                         "Senior Backend Engineer", "Bengaluru - India, Remote, Remote - UK", None)
+    assert first[6] is None                       # текст уже есть в базе
+    assert second[6] == "Build data & platforms"  # без шапки и подвала
+    assert pages[1:] == ["https://www.atlassian.com/company/careers/details/2"]
+    pages.clear()
+    assert len(jobs.atlassian("www.atlassian.com")) == 2   # разведка карточек не качает
+    assert len(pages) == 1
 
 
 PF_PAGE1 = ('<a class="stretched-link tw-text-black" data-turbo-frame="_top"'
