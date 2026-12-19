@@ -2009,10 +2009,18 @@ def linked_jobs(html, url, is_job=job_id_like):
             # карточка целиком в ссылке, а над заголовком тег «Engineering · 100%
             # Remote» (Leadnodes): название — заголовок, хвост — «View position →»
             parts = [head.group(1).strip()]
-        if parts[0].lower() in CTA:      # «Apply» у CVAT, «Show more» у Mr Bit
+        if is_cta(parts[0]):             # «Apply» у CVAT, «Show more» у Mr Bit
             head = re.findall(r"<h[1-4][^>]*>([^<]{3,120})</h[1-4]>", html[max(0, m.start() - 3000):m.start()])
-            if head:                     # нет заголовка — как было, «Learn more» у Boosty Labs
+            seg = href.split("?")[0].split("#")[0].rstrip("/").rsplit("/", 1)[-1]
+            if head:
                 parts = [head[-1].strip()]
+            elif re.fullmatch(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)+", seg):
+                # Forrards (Webflow): название в <div>, в ссылке только «Apply Now» —
+                # слаг /career/azure-devops-engineer честнее кнопки
+                parts = [re.sub(r"[-_]+", " ", seg).capitalize()]
+            # иначе как было: «Learn more» у Boosty Labs, слаг businessanalyst3
+        if len(parts) > 1 and is_cta(parts[-1]):
+            parts.pop()                  # «View role →» у Conveyor Finance — не локация
         full = href if href.startswith("http") else root.group(0) + href
         if full in seen:                 # одна вакансия часто и в списке, и в JSON страницы
             continue
@@ -2033,6 +2041,12 @@ NOT_JOBS = {"about", "about-us", "all", "apply", "benefits", "culture", "faq", "
             "vacancies", "values"}
 CTA = {"apply", "apply now", "show more", "read more", "learn more", "details", "view job",
        "подробнее", "откликнуться"}
+
+
+def is_cta(text):
+    """Текст кнопки, а не данные карточки: «Apply Now», «View role →», «View details»."""
+    t = re.sub(r"[\s→›»>↗+]+$", "", text).strip().lower()
+    return t in CTA or bool(re.fullmatch(r"view(?: \w+)?", t))
 
 
 def slug_job(href):

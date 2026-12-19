@@ -1662,6 +1662,28 @@ def test_slug_jobs_karriere_card_takes_heading(monkeypatch):
          "Customer Success Manager (m/w/d)")], got
 
 
+def test_slug_jobs_button_text_is_not_title_or_location(monkeypatch):
+    """Forrards (Webflow): название в <div>, ссылка — кнопка «Apply Now».
+    Conveyor Finance: хвост карточки «View role →» читался локацией."""
+    import jobs
+    webflow = ('<div class="career-cart"><div class="white-bold-text">{t}</div>'
+               '<a href="/career/{s}" class="btn">Apply Now</a></div>')
+    page = (webflow.format(s="azure-devops-engineer", t="Azure DevOps Engineer")
+            + webflow.format(s="azure-data-engineer", t="Azure Data Engineer"))
+    monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: page)
+    got = jobs.embedded("https://example.com/career")
+    assert [(r[1], r[2]) for r in got] == [("Azure devops engineer", ""),
+                                           ("Azure data engineer", "")], got
+    card = '<a href="/careers/{s}"><h3>{t}</h3><span>Full-time</span><span>View role →</span></a>'
+    page = card.format(s="rust-engineer", t="Senior Rust Engineer") + card.format(
+        s="backend-engineer", t="Backend Engineer")
+    got = jobs.embedded("https://example.com/careers")
+    assert [(r[1], r[2]) for r in got] == [("Senior Rust Engineer", "Full-time"),
+                                           ("Backend Engineer", "Full-time")], got
+    assert jobs.is_cta("View details") and jobs.is_cta("Apply now ›")
+    assert not jobs.is_cta("Remote") and not jobs.is_cta("Viewer Engineer")
+
+
 def test_long_retry_after_bans_host(monkeypatch):
     """Workable 2026-11-27: 429 с Retry-After 63627. Бот повторял через 3 с и
     стучался каждый обход. Теперь хост молчит до срока, срок переживает процесс."""
