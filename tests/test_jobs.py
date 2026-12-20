@@ -867,6 +867,30 @@ def test_linked_jobs_reads_id_after_slug_and_long_card():
     assert storm[1] == "Java developer (STORM)" and storm[2] == "Spain"
 
 
+
+def test_slug_jobs_card_with_long_skill_list(monkeypatch):
+    """Software Country: в карточке до 12 навыков, каждый тремя строками с
+    отступами. Пробелы между тегами выводили карточку за окно, и из девяти
+    вакансий читались четыре — короткие."""
+    import jobs
+    skill = """
+                    <span class="skills-item">
+                        %s
+                        <span class="separator"></span>
+                    </span>"""
+    card = ('<a class="position-card" href="/company/careers/vacancies/{s}/">\n'
+            '    <div class="card-content-container">\n'
+            '        <h4 class="position-title">{t} </h4>\n'
+            '        <div class="required-skills-list">{k}\n        </div>\n'
+            '    </div>\n</a>\n')
+    many = "".join(skill % f"Long Skill Name {i}" for i in range(14))
+    page = (card.format(s="data-ops-engineer", t="Data Ops Engineer", k=skill % "Python")
+            + card.format(s="senior-python-software-engineer", t="Senior Python Engineer", k=many))
+    monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: page)
+    got = jobs.embedded("https://example.com/company/careers/")
+    assert [r[1] for r in got] == ["Data Ops Engineer", "Senior Python Engineer"], got
+
+
 RP_POSTINGS = [{
     "id": "f8523682-4cbf-4c3c-a7c3-70333c4836c9",
     "title": "Senior Backend Engineer (Python)",
