@@ -447,6 +447,17 @@ def recruitee(s):
             for j in d["offers"]]
 
 
+def ld_text(v):
+    """Поле адреса schema.org бывает строкой, списком строк или объектом
+    с name. Djinni кладёт addressLocality списком ["Lviv"], и join на нём
+    2026-12-22 ронял весь обход: исключение в одном потоке пула уносит run."""
+    if isinstance(v, dict):
+        v = v.get("name")
+    if isinstance(v, list):
+        v = ", ".join(x for x in map(ld_text, v) if x)
+    return v.strip() if isinstance(v, str) else ""
+
+
 def tt_place(item):
     """Локация Teamtailor лежит не в самом фиде, а в приложенном к нему
     JobPosting по schema.org. Ключа `summary`, который читался раньше, в фиде
@@ -465,7 +476,9 @@ def tt_place(item):
     out = []
     for pl in places:
         a = (pl or {}).get("address") or {}
-        where = ", ".join(x for x in (a.get("addressLocality"), a.get("addressCountry")) if x)
+        if not isinstance(a, dict):
+            continue
+        where = ", ".join(x for x in map(ld_text, (a.get("addressLocality"), a.get("addressCountry"))) if x)
         if where and where not in out:
             out.append(where)
     return " · ".join(out[:4])

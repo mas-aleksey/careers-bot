@@ -289,6 +289,20 @@ def test_teamtailor_takes_location_from_jobposting():
     assert jobs.tt_place({"_jobposting": "не json"}) == ""
 
 
+def test_jsonld_address_fields_as_list_or_object():
+    """Djinni отдаёт addressLocality списком, schema.org допускает и Country
+    объектом. 2026-12-22 join на списке ронял весь обход."""
+    import jobs
+    jp = {"jobLocation": {"@type": "Place", "address": {
+        "@type": "PostalAddress", "addressCountry": "Ukraine",
+        "addressLocality": ["Lviv"], "addressRegion": None}}}
+    assert jobs.tt_place({"_jobposting": jp}) == "Lviv, Ukraine"
+    jp = {"jobLocation": [{"address": {"addressLocality": ["Kyiv", "Lviv"],
+                                       "addressCountry": {"@type": "Country", "name": "UA"}}},
+                          {"address": "Remote"}]}
+    assert jobs.tt_place({"_jobposting": jp}) == "Kyiv, Lviv, UA"
+
+
 AVIASALES_HTML = (
     '<a href="/about/vacancies/4219517"><div class="title-x">Product Analyst</div></a>'
     '<a href="/about/vacancies/4330401"><div class="title-x">Editor</div></a>'
