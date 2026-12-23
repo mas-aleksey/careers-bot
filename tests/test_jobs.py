@@ -1296,6 +1296,34 @@ def test_run_diagnoses_outside_the_transaction(monkeypatch, tmp_path):
                         ).fetchone()[0] == "HTTP 404"
 
 
+
+def test_run_survives_one_broken_company(monkeypatch, tmp_path):
+    """Исключение адаптера одной компании не роняет обход: остальные
+    собираются, вакансии упавшей не закрываются, причину пишет diagnose."""
+    import storage
+    conn = storage.connect()
+    for n, slug in (("Изоляция: ломается", "broken"), ("Изоляция: работает", "works")):
+        conn.execute("INSERT OR REPLACE INTO companies(name,page_url,ats,slug) "
+                     "VALUES(?,?,'lever',?)", (n, f"https://{slug}.test", slug))
+    conn.execute("INSERT OR REPLACE INTO jobs(url,company,title,first_seen) "
+                 "VALUES('https://broken.test/1','Изоляция: ломается','Old','2026-12-01')")
+    conn.commit()
+
+    def lever(slug):
+        if slug == "broken":
+            raise TypeError("sequence item 0: expected str instance, list found")
+        return [("https://works.test/1", "Dev", "Remote")]
+    monkeypatch.setattr(jobs, "db", lambda: conn)
+    monkeypatch.setitem(jobs.ADAPTERS, "lever", lever)
+    monkeypatch.setattr(jobs, "diagnose", lambda *a: "ответ есть, но разобрать не удалось")
+    new, _, _, _, _ = jobs.run(only="Изоляция")
+    assert [n[0] for n in new] == ["Изоляция: работает"]
+    assert conn.execute("SELECT closed_at FROM jobs WHERE url='https://broken.test/1'"
+                        ).fetchone()[0] is None
+    assert conn.execute("SELECT last_error FROM companies WHERE name='Изоляция: ломается'"
+                        ).fetchone()[0] == "ответ есть, но разобрать не удалось"
+
+
 AVIA_HTML = (
     '<a class="card-HUSXor" data-id="4343726" href="/about/vacancies/4343726">'
     '<div class="header-N9FCCf"><img src="x.png"/>'

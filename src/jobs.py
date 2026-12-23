@@ -2247,6 +2247,19 @@ def collect(name, url, cache, known=(), described=()):
     return name, None, None, None, page_hash(url)
 
 
+def collect_safe(name, url, cache, known=(), described=()):
+    """Исключение в одном потоке пула ex.map отдаёт наружу и уносит весь обход:
+    2026-12-22 одна вакансия Djinni с адресом списком сутки держала без сбора
+    все 312 компаний. Сбой одной компании — её ответ None: доска не ответила,
+    причину запишет diagnose, вакансии не закрываются."""
+    try:
+        return collect(name, url, cache, known, described)
+    except Exception as e:
+        print(f"{name}: {e!r}", file=sys.stderr)
+        ats, slug = cache.get(name, (None, None))
+        return name, ats, slug, None, None
+
+
 # Бот перезапускается чаще, чем доски обновляются: сборщик стартует вместе с ним
 # и гонит весь реестр заново. Компанию, проверенную недавно, пропускаем.
 # Строго меньше интервала обхода (4 часа), иначе плановый запуск сочтёт свежим
@@ -2302,7 +2315,7 @@ def run(only=None):
                 cache[name] = found
             time.sleep(0.3)
     with ThreadPoolExecutor(max_workers=5) as ex:
-        results = list(ex.map(lambda c: collect(c[0], c[1], cache, known, described), companies))
+        results = list(ex.map(lambda c: collect_safe(c[0], c[1], cache, known, described), companies))
 
     new, changed, stats, closed, to_diagnose = [], [], [], [], []
     reopened = 0
