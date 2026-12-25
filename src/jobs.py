@@ -2017,6 +2017,15 @@ def linked_jobs(html, url, is_job=job_id_like):
         # порядковый номер карточки «01/» перед названием (Wisebits) — не название
         while len(parts) > 1 and re.fullmatch(r"\d{1,3}[./)]?|/", parts[0]):
             parts.pop(0)
+        # Plus8Soft: «Sales Development Representative (SDR» и «)» в соседних
+        # <span> — закрывающая скобка с иконкой стрелки не должна стать локацией
+        glued = []
+        for t in parts:
+            if glued and re.fullmatch(r"[)\]».,:;!?]+", t):
+                glued[-1] += t
+            else:
+                glued.append(t)
+        parts = glued
         if not parts:
             continue
         href = m.group("href").strip()     # Azur Games: «…/middle-go-developer/ »

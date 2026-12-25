@@ -1750,6 +1750,21 @@ def test_slug_jobs_button_text_is_not_title_or_location(monkeypatch):
     assert not jobs.is_cta("Remote") and not jobs.is_cta("Viewer Engineer")
 
 
+def test_linked_jobs_glues_closing_bracket_to_title(monkeypatch):
+    """Plus8Soft: последняя скобка названия во вложенном <span> вместе со
+    стрелкой — название обрывалось на «(SDR», а «)» уходила в локацию."""
+    import jobs
+    card = ('<a href="https://hellowehire.com/positions/{i}"><span>{t}'
+            '<span class="arrow-nowrap">)<svg><path d="M0 10"/></svg></span></span></a>')
+    page = (card.format(i="8179073c13", t="Sales Development Representative (SDR")
+            + card.format(i="fc21fd45fd", t="Business Development Representative (BDR"))
+    monkeypatch.setattr(jobs, "get", lambda url, want_json=True, **k: page)
+    got = jobs.embedded("https://example.com/careers/")
+    assert [(r[1], r[2]) for r in got] == [
+        ("Sales Development Representative (SDR)", ""),
+        ("Business Development Representative (BDR)", "")], got
+
+
 def test_long_retry_after_bans_host(monkeypatch):
     """Workable 2026-11-27: 429 с Retry-After 63627. Бот повторял через 3 с и
     стучался каждый обход. Теперь хост молчит до срока, срок переживает процесс."""
